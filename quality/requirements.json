@@ -1,0 +1,109 @@
+{
+  "schema_version": "1.0",
+  "project": "ClientAccountServicesDemo",
+  "requirements": [
+    {
+      "id": "REQ-001",
+      "title": "Expose health check and interactive OpenAPI 3.0 Swagger specification",
+      "type": "functional",
+      "description": "Core backend exposes GET /api/health returning UP/DB/env status, GET /api-docs Swagger UI, and GET /api-docs.json OpenAPI specification.",
+      "status": "implemented",
+      "priority": "Must",
+      "acceptance_criteria": [
+        { "given": "Backend server is running", "when": "Client requests /api/health, /api-docs, and /api-docs.json", "then": "Endpoints return HTTP 200 with valid health status and OpenAPI 3.0 schema" }
+      ],
+      "owner": "ldo11",
+      "source": "backend/server.js",
+      "version": 1,
+      "inferred": true,
+      "tags": ["smoke", "openapi"]
+    },
+    {
+      "id": "REQ-002",
+      "title": "Enforce JWT authentication and reject missing or invalid credentials",
+      "type": "nfr",
+      "nfr_category": "security",
+      "description": "Registration validates required fields, login rejects invalid credentials with HTTP 401, and protected routes reject missing Bearer tokens with HTTP 401.",
+      "status": "implemented",
+      "priority": "Must",
+      "acceptance_criteria": [
+        { "given": "Missing required registration fields", "when": "POST /api/auth/register is called", "then": "Returns HTTP 400" },
+        { "given": "No valid Bearer token", "when": "GET /api/accounts is called", "then": "Returns HTTP 401" }
+      ],
+      "owner": "ldo11",
+      "source": "backend/routes/authRoutes.js",
+      "version": 1,
+      "inferred": true,
+      "tags": ["auth", "security"]
+    },
+    {
+      "id": "REQ-003",
+      "title": "Enforce object-level ownership on account and client profile endpoints (BOLA prevention)",
+      "type": "nfr",
+      "nfr_category": "security",
+      "description": "GET /api/accounts/:accountId scopes queries by req.user.clientId and GET/PUT/DELETE /api/clients/:clientId enforce req.user.clientId match with UUID validation.",
+      "status": "implemented",
+      "priority": "Must",
+      "acceptance_criteria": [
+        { "given": "Authenticated User A requests User B's clientId or accountId", "when": "Handler executes", "then": "Returns HTTP 403 (clients) or HTTP 404 (accounts) without exposing User B's data" }
+      ],
+      "owner": "ldo11",
+      "source": "backend/routes/accountRoutes.js",
+      "version": 1,
+      "depends_on": ["REQ-002"],
+      "inferred": true,
+      "tags": ["security", "bola"]
+    },
+    {
+      "id": "REQ-004",
+      "title": "Calculate savings interest rate from regulatory ceiling rate and margin tier",
+      "type": "functional",
+      "description": "Checking accounts carry 0.00% APY; Savings accounts calculate ceilingRate - 1.00% (Tier 1) or ceilingRate - 2.00% (Tier 2) using mock (5.00% in test) or live Central Bank API (5.50% in intg/uat).",
+      "status": "implemented",
+      "priority": "Must",
+      "acceptance_criteria": [
+        { "given": "APP_ENV=test (mock 5.00% ceiling)", "when": "Rate is computed for Tier 1, Tier 2, and Checking", "then": "Returns 4.00%, 3.00%, and 0.00% respectively with zero network calls" },
+        { "given": "APP_ENV=intg or uat (5.50% sandbox ceiling)", "when": "Rate is computed for Tier 1", "then": "Returns 4.50%" }
+      ],
+      "owner": "ldo11",
+      "source": "backend/services/centralBankService.js",
+      "version": 1,
+      "inferred": true,
+      "tags": ["interest-rate", "compliance"]
+    },
+    {
+      "id": "REQ-005",
+      "title": "Execute atomic ACID fund transfers with row-level locking",
+      "type": "functional",
+      "description": "POST /api/accounts/transfer executes inside BEGIN ... FOR UPDATE ... COMMIT, rolling back on validation failure or insufficient balance.",
+      "status": "implemented",
+      "priority": "Must",
+      "acceptance_criteria": [
+        { "given": "Sufficient funds in source account", "when": "Transfer is submitted", "then": "Debits source, credits target, inserts ledger entry atomically" }
+      ],
+      "owner": "ldo11",
+      "source": "backend/routes/accountRoutes.js",
+      "version": 1,
+      "depends_on": ["REQ-002"],
+      "inferred": true,
+      "tags": ["transfers", "database"]
+    },
+    {
+      "id": "REQ-006",
+      "title": "Support client profile read, update, and delete workflows",
+      "type": "functional",
+      "description": "Authenticated users can view, update, and delete their own client profile through both API and React portal.",
+      "status": "implemented",
+      "priority": "Should",
+      "acceptance_criteria": [
+        { "given": "Authenticated client", "when": "Profile is viewed or updated", "then": "Persisted changes reflect across API and UI" }
+      ],
+      "owner": "ldo11",
+      "source": "backend/routes/clientRoutes.js",
+      "version": 1,
+      "depends_on": ["REQ-003"],
+      "inferred": true,
+      "tags": ["profile", "e2e"]
+    }
+  ]
+}
