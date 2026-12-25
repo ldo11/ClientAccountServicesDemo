@@ -9,7 +9,7 @@
 | Severity | Count | Status |
 |---|---|---|
 | Critical | 0 | — |
-| High | 2 | 1 fixed in PR, 1 needs owner repo secret (`DATABASE_URL`) |
+| High | 2 | 2 fixed in PR (ephemeral `JWT_SECRET` + ephemeral `postgres:16-alpine` CI fallback) |
 | Medium | 1 | Tracked (`TC-003` planned) |
 | Low | 0 | — |
 
@@ -27,7 +27,7 @@
 - **Severity**: `High`
 - **Evidence**: GitHub Actions run `41116180779` — `DATABASE_URL` env var is empty because no repository secret or Postgres service container is configured.
 - **Impact**: `env-test`, `env-intg`, and `env-uat` jobs cannot pass until a test Postgres instance or `DATABASE_URL` secret is provided.
-- **Recommendation**: Configure a dedicated test `DATABASE_URL` GitHub Actions secret or add a `services: postgres:16` container in `.github/workflows/test.yml` with isolated test credentials.
+- **Recommendation**: Configure a dedicated test `DATABASE_URL` GitHub Actions secret or add a `services: postgres:16-alpine` container in `.github/workflows/test.yml` with isolated loopback CI access when `secrets.DATABASE_URL` is unset, plus explicit backend/frontend startup readiness checks. **Fixed in this PR.**
 
 ### [DR-003] Missing dedicated automated BOLA/IDOR negative test case
 - **Domain**: `security`
