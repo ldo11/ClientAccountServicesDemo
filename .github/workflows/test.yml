@@ -117,7 +117,7 @@ jobs:
           node-version: '20'
 
       - name: Set up Chrome
-        uses: browser-actions/setup-chrome@v1
+        uses: browser-actions/setup-chrome@v2
 
       - name: Backup Artifacts
         run: |
@@ -268,7 +268,7 @@ jobs:
           node-version: '20'
 
       - name: Set up Chrome
-        uses: browser-actions/setup-chrome@v1
+        uses: browser-actions/setup-chrome@v2
 
       - name: Backup Artifacts
         run: |
@@ -414,7 +414,7 @@ jobs:
           node-version: '20'
 
       - name: Set up Chrome
-        uses: browser-actions/setup-chrome@v1
+        uses: browser-actions/setup-chrome@v2
 
       - name: Backup Artifacts
         run: |
