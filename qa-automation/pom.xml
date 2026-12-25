@@ -22,7 +22,7 @@
         <testng.version>7.10.2</testng.version>
         <rest-assured.version>5.5.0</rest-assured.version>
         <jackson.version>2.18.2</jackson.version>
-        <extentreports.version>5.1.1</extentreports.version>
+        <extentreports.version>5.1.2</extentreports.version>
         <log4j.version>2.24.3</log4j.version>
 
         <!-- Runtime Configurable Properties (CLI Overrides forwarded to forked JVM) -->
