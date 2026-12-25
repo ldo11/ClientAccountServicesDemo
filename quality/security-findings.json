@@ -1,0 +1,43 @@
+{
+  "schema_version": "1.1",
+  "project": "ClientAccountServicesDemo",
+  "tools_run": ["manual", "stride"],
+  "findings": [
+    {
+      "id": "SEC-001",
+      "title": "Hardcoded fallback JWT signing key removed from CI workflow",
+      "severity": "high",
+      "source_tool": "manual",
+      "rule_id": "ci-fallback-jwt-secret",
+      "cwe": "CWE-798",
+      "owasp": "A07:2021",
+      "file": ".github/workflows/test.yml",
+      "line": 36,
+      "evidence": "Fallback literal removed in PR #1 and replaced with ephemeral masked per-job secret generation (value redacted).",
+      "exploitability": "medium",
+      "remediation": "Supply JWT_SECRET via GitHub Actions Secrets; ephemeral openssl rand -hex 32 fallback active for CI.",
+      "status": "fixed",
+      "req_ids": ["REQ-002"],
+      "regression_tc_id": "TC-002"
+    },
+    {
+      "id": "SEC-002",
+      "title": "Missing dedicated automated BOLA/IDOR negative test",
+      "severity": "medium",
+      "source_tool": "stride",
+      "rule_id": "stride-authz-bola-test",
+      "cwe": "CWE-639",
+      "owasp": "API1:2023",
+      "file": "backend/routes/accountRoutes.js",
+      "line": 216,
+      "evidence": "Ownership checks exist in accountRoutes.js and clientRoutes.js, but no negative cross-user test is automated yet.",
+      "exploitability": "low",
+      "remediation": "Automate planned TC-003 cross-user access test.",
+      "status": "baseline",
+      "triage_reason": "Controls exist in code; negative automation tracked as TC-003.",
+      "review_by": "2027-03-31",
+      "req_ids": ["REQ-003"],
+      "regression_tc_id": "TC-003"
+    }
+  ]
+}

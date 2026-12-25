@@ -18,7 +18,39 @@ on:
           - intg
           - uat
 
+permissions:
+  contents: read
+
 jobs:
+  # ============================================================================
+  # QUALITY TRACEABILITY & DESIGN REVIEW ARTIFACT
+  # ============================================================================
+  quality-traceability:
+    name: "0. Quality Traceability & Matrix"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate requirements, test cases, and generate matrix
+        run: |
+          python3 .agents/skills/quality-app/scripts/quality.py validate quality
+          python3 .agents/skills/quality-app/scripts/quality.py matrix quality --out quality/traceability-matrix.html
+
+      - name: Upload traceability matrix artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: traceability-matrix
+          path: quality/traceability-matrix.html
+          retention-days: 30
+
   # ============================================================================
   # ENVIRONMENT 1: TEST
   # ============================================================================
@@ -28,17 +60,48 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: fintech_ci
+          POSTGRES_DB: fintech_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fintech_ci -d fintech_ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
     env:
       APP_ENV: 'test'
       PORT: '5000'
-      DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      JWT_SECRET: ${{ secrets.JWT_SECRET || 'charlotte_fintech_super_secret_key_2026' }}
       API_BASE_URL: 'http://localhost:5000/api'
       UI_BASE_URL: 'http://localhost:3000'
 
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+
+      - name: Resolve DATABASE_URL and ephemeral JWT_SECRET if repo secrets unset
+        env:
+          EXISTING_DB_URL: ${{ secrets.DATABASE_URL }}
+          EXISTING_SECRET: ${{ secrets.JWT_SECRET }}
+        run: |
+          if [ -n "$EXISTING_DB_URL" ]; then
+            echo "DATABASE_URL=$EXISTING_DB_URL" >> "$GITHUB_ENV"
+          else
+            echo "DATABASE_URL=postgresql://fintech_ci@127.0.0.1:5432/fintech_ci" >> "$GITHUB_ENV"
+          fi
+          if [ -n "$EXISTING_SECRET" ]; then
+            echo "JWT_SECRET=$EXISTING_SECRET" >> "$GITHUB_ENV"
+          else
+            EPHEMERAL=$(openssl rand -hex 32)
+            echo "::add-mask::$EPHEMERAL"
+            echo "JWT_SECRET=$EPHEMERAL" >> "$GITHUB_ENV"
+          fi
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -64,17 +127,33 @@ jobs:
 
       - name: Deploy & Start Stack (test)
         run: |
-          cd backend && npm ci || npm install
+          cd backend && (npm ci || npm install)
           APP_ENV=test PORT=5000 nohup npm start > ../backend.log 2>&1 &
           echo $! > ../backend.pid
-          cd ../frontend && npm ci || npm install
+          cd ../frontend && (npm ci || npm install)
           nohup npx vite --port 3000 --strictPort --host 0.0.0.0 > ../frontend.log 2>&1 &
           echo $! > ../frontend.pid
           cd ..
+          API_READY=0
           for i in $(seq 1 30); do
-            if curl -sf "${API_BASE_URL}/health" | grep -q '"status":"UP"'; then break; fi
+            if curl -sf "${API_BASE_URL}/health" | grep -q '"status":"UP"'; then API_READY=1; break; fi
             sleep 2
           done
+          if [ "$API_READY" -ne 1 ]; then
+            echo "ERROR: Backend failed to reach UP health status"
+            cat backend.log || true
+            exit 1
+          fi
+          UI_READY=0
+          for i in $(seq 1 30); do
+            if curl -sf "${UI_BASE_URL}" >/dev/null; then UI_READY=1; break; fi
+            sleep 2
+          done
+          if [ "$UI_READY" -ne 1 ]; then
+            echo "ERROR: Frontend Vite failed to start on ${UI_BASE_URL}"
+            cat frontend.log || true
+            exit 1
+          fi
 
       - name: Smoke Test Gate (test)
         id: smoke-test
@@ -132,17 +211,48 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: fintech_ci
+          POSTGRES_DB: fintech_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fintech_ci -d fintech_ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
     env:
       APP_ENV: 'intg'
       PORT: '5000'
-      DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      JWT_SECRET: ${{ secrets.JWT_SECRET || 'charlotte_fintech_super_secret_key_2026' }}
       API_BASE_URL: 'http://localhost:5000/api'
       UI_BASE_URL: 'http://localhost:3000'
 
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+
+      - name: Resolve DATABASE_URL and ephemeral JWT_SECRET if repo secrets unset
+        env:
+          EXISTING_DB_URL: ${{ secrets.DATABASE_URL }}
+          EXISTING_SECRET: ${{ secrets.JWT_SECRET }}
+        run: |
+          if [ -n "$EXISTING_DB_URL" ]; then
+            echo "DATABASE_URL=$EXISTING_DB_URL" >> "$GITHUB_ENV"
+          else
+            echo "DATABASE_URL=postgresql://fintech_ci@127.0.0.1:5432/fintech_ci" >> "$GITHUB_ENV"
+          fi
+          if [ -n "$EXISTING_SECRET" ]; then
+            echo "JWT_SECRET=$EXISTING_SECRET" >> "$GITHUB_ENV"
+          else
+            EPHEMERAL=$(openssl rand -hex 32)
+            echo "::add-mask::$EPHEMERAL"
+            echo "JWT_SECRET=$EPHEMERAL" >> "$GITHUB_ENV"
+          fi
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -168,17 +278,33 @@ jobs:
 
       - name: Deploy & Start Stack (intg)
         run: |
-          cd backend && npm ci || npm install
+          cd backend && (npm ci || npm install)
           APP_ENV=intg PORT=5000 nohup npm start > ../backend.log 2>&1 &
           echo $! > ../backend.pid
-          cd ../frontend && npm ci || npm install
+          cd ../frontend && (npm ci || npm install)
           nohup npx vite --port 3000 --strictPort --host 0.0.0.0 > ../frontend.log 2>&1 &
           echo $! > ../frontend.pid
           cd ..
+          API_READY=0
           for i in $(seq 1 30); do
-            if curl -sf "${API_BASE_URL}/health" | grep -q '"status":"UP"'; then break; fi
+            if curl -sf "${API_BASE_URL}/health" | grep -q '"status":"UP"'; then API_READY=1; break; fi
             sleep 2
           done
+          if [ "$API_READY" -ne 1 ]; then
+            echo "ERROR: Backend failed to reach UP health status"
+            cat backend.log || true
+            exit 1
+          fi
+          UI_READY=0
+          for i in $(seq 1 30); do
+            if curl -sf "${UI_BASE_URL}" >/dev/null; then UI_READY=1; break; fi
+            sleep 2
+          done
+          if [ "$UI_READY" -ne 1 ]; then
+            echo "ERROR: Frontend Vite failed to start on ${UI_BASE_URL}"
+            cat frontend.log || true
+            exit 1
+          fi
 
       - name: Smoke Test Gate (intg)
         id: smoke-intg
@@ -231,17 +357,48 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: fintech_ci
+          POSTGRES_DB: fintech_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fintech_ci -d fintech_ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
     env:
       APP_ENV: 'uat'
       PORT: '5000'
-      DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      JWT_SECRET: ${{ secrets.JWT_SECRET || 'charlotte_fintech_super_secret_key_2026' }}
       API_BASE_URL: 'http://localhost:5000/api'
       UI_BASE_URL: 'http://localhost:3000'
 
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+
+      - name: Resolve DATABASE_URL and ephemeral JWT_SECRET if repo secrets unset
+        env:
+          EXISTING_DB_URL: ${{ secrets.DATABASE_URL }}
+          EXISTING_SECRET: ${{ secrets.JWT_SECRET }}
+        run: |
+          if [ -n "$EXISTING_DB_URL" ]; then
+            echo "DATABASE_URL=$EXISTING_DB_URL" >> "$GITHUB_ENV"
+          else
+            echo "DATABASE_URL=postgresql://fintech_ci@127.0.0.1:5432/fintech_ci" >> "$GITHUB_ENV"
+          fi
+          if [ -n "$EXISTING_SECRET" ]; then
+            echo "JWT_SECRET=$EXISTING_SECRET" >> "$GITHUB_ENV"
+          else
+            EPHEMERAL=$(openssl rand -hex 32)
+            echo "::add-mask::$EPHEMERAL"
+            echo "JWT_SECRET=$EPHEMERAL" >> "$GITHUB_ENV"
+          fi
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -267,17 +424,33 @@ jobs:
 
       - name: Deploy & Start Stack (uat)
         run: |
-          cd backend && npm ci || npm install
+          cd backend && (npm ci || npm install)
           APP_ENV=uat PORT=5000 nohup npm start > ../backend.log 2>&1 &
           echo $! > ../backend.pid
-          cd ../frontend && npm ci || npm install
+          cd ../frontend && (npm ci || npm install)
           nohup npx vite --port 3000 --strictPort --host 0.0.0.0 > ../frontend.log 2>&1 &
           echo $! > ../frontend.pid
           cd ..
+          API_READY=0
           for i in $(seq 1 30); do
-            if curl -sf "${API_BASE_URL}/health" | grep -q '"status":"UP"'; then break; fi
+            if curl -sf "${API_BASE_URL}/health" | grep -q '"status":"UP"'; then API_READY=1; break; fi
             sleep 2
           done
+          if [ "$API_READY" -ne 1 ]; then
+            echo "ERROR: Backend failed to reach UP health status"
+            cat backend.log || true
+            exit 1
+          fi
+          UI_READY=0
+          for i in $(seq 1 30); do
+            if curl -sf "${UI_BASE_URL}" >/dev/null; then UI_READY=1; break; fi
+            sleep 2
+          done
+          if [ "$UI_READY" -ne 1 ]; then
+            echo "ERROR: Frontend Vite failed to start on ${UI_BASE_URL}"
+            cat frontend.log || true
+            exit 1
+          fi
 
       - name: Smoke Test Gate ONLY (uat)
         id: smoke-uat
